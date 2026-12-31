@@ -171,6 +171,7 @@ describe('RemakeViewModal', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Show actions' }));
     await screen.findByRole('menuitem', { name: 'Edit' });
+    await waitFor(() => expect(screen.getByRole('menu')).toHaveFocus());
     await userEvent.keyboard('{ArrowRight}');
 
     expect(screen.getByAltText('Remake image 1 of 2')).toBeInTheDocument();
