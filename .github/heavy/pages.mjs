@@ -1,0 +1,70 @@
+import { chromium } from 'playwright';
+const base = 'http://localhost:3456';
+const dir = process.env.PICTURES;
+const browser = await chromium.launch();
+let failed = 0;
+const visit = async (page, name, path, expected, unexpected = []) => {
+  const res = await page.goto(base + path, { waitUntil: 'domcontentloaded' });
+  let text = '';
+  const missing = () => expected.filter((t) => !text.includes(t));
+  for (let i = 0; i < 20; i++) {
+    text = await page.evaluate(() => document.body.innerText);
+    if (!missing().length) break;
+    await page.waitForTimeout(500);
+  }
+  const extra = unexpected.filter((t) => text.includes(t));
+  const ok = res.status() < 400 && !missing().length && !extra.length;
+  if (!ok) failed++;
+  console.log(`${ok ? 'ok' : 'FAILED'} page ${name} ${res.status()} missing=${JSON.stringify(missing())} unexpected=${JSON.stringify(extra)}`);
+  await page.screenshot({ path: `${dir}/${name}.png`, fullPage: true });
+};
+const login = async (email) => {
+  const page = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
+  await page.goto(base + '/sign-in');
+  await page.waitForTimeout(3000);
+  await page.fill('[data-cy=email]', email);
+  await page.fill('[data-cy=password]', 'seed-local-password');
+  await page.click('[data-cy=submit]:not([disabled])', { timeout: 20000 });
+  await page.waitForURL((u) => !u.pathname.includes('sign-in'), { timeout: 20000 });
+  return page;
+};
+const hidden = ['Save time with ready-made pellets', 'Shelf brackets', 'Injection-moulded comb', 'Collection bin that only takes caps'];
+const guest = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
+const slug = (t) => t.split(' ').join('-').replace(/[^a-zA-Z0-9_-]/g, '').toLowerCase();
+await visit(guest, 'library', '/library', ['Build a sheet press from a bottle jack', 'Cooling rack for flat sheets'], hidden);
+await visit(guest, 'project', '/library/build-a-sheet-press-from-a-bottle-jack', ['Weld the frame', 'Hard', 'HDPE', 'sampath']);
+await visit(guest, 'research', '/research', ['Keeping HDPE sheets flat', 'What do collection points really receive?'], ['Mixing a little PP', 'Label glue and cold water']);
+await visit(guest, 'research-item', '/research/' + slug('Keeping HDPE sheets flat as they cool'), ["Moving hot sheets to Melisa's rack", 'melisa'], ['Does the colour change anything?']);
+await visit(guest, 'questions', '/questions', ['Why do my HDPE sheets warp', 'Which bottle caps'], ['Who needs cheap pellets', 'How thick should a stool']);
+await visit(guest, 'question', '/questions/' + slug('Why do my HDPE sheets warp when they cool?'), ['You are opening the press too early']);
+await visit(guest, 'news', '/news', ['How to get flat sheets', "Members' visit"], ['Meet the people behind', 'library is closed']);
+await visit(guest, 'news-item', '/news/' + slug('How to get flat sheets, and what to test next'), ['What they learned', 'What should Alda and Melisa test next?']);
+await visit(guest, 'news-members-guest', '/news/' + slug("Members' visit to the Valencia workshop"), ["Members' visit"], ['There is space for eight people']);
+await visit(guest, 'map', '/map', []);
+const phone = await (await browser.newContext({ viewport: { width: 375, height: 800 } })).newPage();
+await visit(phone, 'library-mobile', '/library', ['Cooling rack for flat sheets'], hidden);
+await visit(phone, 'project-mobile', '/library/build-a-sheet-press-from-a-bottle-jack', ['Weld the frame']);
+await visit(phone, 'news-item-mobile', '/news/' + slug('How to get flat sheets, and what to test next'), ['What they learned']);
+try {
+  const member = await login('sampath@seed.com');
+  await visit(member, 'news-members-member', '/news/' + slug("Members' visit to the Valencia workshop"), ['There is space for eight people']);
+  const admin = await login('jere@seed.com');
+  await visit(admin, 'admin', '/admin', ['Needs your attention']);
+  await visit(admin, 'admin-projects', '/admin/projects?status=all&state=all', ['Collection bin', 'Save time with ready-made pellets', 'Shelf brackets', 'Injection-moulded comb']);
+  await visit(admin, 'admin-organisations', '/admin/organisations?status=all', ['Oficina da Inês', 'Tomek Builds', 'Pellet Depot', 'Alda Plaskett']);
+  await visit(admin, 'admin-research', '/admin/research?state=all', ['Mixing a little PP']);
+  await visit(admin, 'admin-questions', '/admin/questions?state=all', ['Who needs cheap pellets']);
+  await visit(admin, 'admin-news', '/admin/news?state=all', ['Meet the people behind']);
+  await visit(admin, 'admin-remakes', '/admin/remakes', ['Build a sheet press']);
+  await visit(admin, 'admin-map-pins', '/admin/map-pins', ['Braga']);
+  await visit(admin, 'admin-comments', '/admin/comments', ['The drawings will be on the table']);
+  await visit(admin, 'admin-comments-2', '/admin/comments?page=2', ['2']);
+  await visit(admin, 'admin-messages', '/admin/messages', ['It was the sensor']);
+  await visit(admin, 'admin-ambassadors', '/admin/ambassadors', []);
+  await visit(admin, 'admin-shares', '/admin/shares', []);
+  await visit(admin, 'admin-notifications', '/admin/notifications', []);
+  await visit(guest, 'project-comments', '/library/build-a-sheet-press-from-a-bottle-jack', ['The drawings will be on the table']);
+} catch (e) { failed++; console.log('FAILED login or admin', e.message); }
+await browser.close();
+console.log(failed ? `FAILED ${failed} pages` : 'ok all pages');
+process.exit(failed ? 1 : 0);
